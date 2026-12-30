@@ -1172,7 +1172,7 @@
             if (metaEl) metaEl.innerHTML = '加载中...';
 
             try {
-                const resp = await fetch(DATA_URL);
+                const resp = await fetch(DATA_URL, { signal: AbortSignal.timeout(25000) });
                 // 加载序和后记（外部文件）
                 try {
                     const fResp = await fetch('序.txt');
@@ -1216,7 +1216,6 @@
                 allEntries = [];
                 buildPages();
                 renderAllPages();
-                return;
             }
 
             // 构建所有页面（同步，但很快）
