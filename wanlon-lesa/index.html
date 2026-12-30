@@ -865,7 +865,7 @@
                 for (let i = 0; i < imageFiles.length; i++) {
                     const num = startNum + i;
                     const label = toColumnName(num);
-                    const imgHtml = `<div class="page image-page"><img src="${imageFiles[i]}" loading="lazy" decoding="async" style="width:100%;height:100%;object-fit:contain;"><div class="page-number">${label}</div></div>`;
+                    const imgHtml = `<div class="page image-page"><img data-src="${imageFiles[i]}" decoding="async" style="width:100%;height:100%;object-fit:contain;"><div class="page-number">${label}</div></div>`;
                     pages.push({ type: 'image', label: label, html: imgHtml });
                     const idx = pages.length - 1;
                     addLabelIndex(label, idx);
@@ -1113,6 +1113,15 @@
                 first.style.display = '';
             }
             currentPageIndex = 0;
+            hydratePageImages(first);
+        }
+
+        // 图片页按需加载：切到该页时才真正请求大图，避免一次性拉取全部书页
+        function hydratePageImages(pageEl) {
+            if (!pageEl) return;
+            pageEl.querySelectorAll('img[data-src]').forEach(img => {
+                if (!img.getAttribute('src')) img.src = img.getAttribute('data-src');
+            });
         }
 
         function goToPage(index) {
@@ -1125,6 +1134,7 @@
             if (target) {
                 target.classList.add('active');
                 target.style.display = '';
+                hydratePageImages(target);
             }
             currentPageIndex = index;
         }
