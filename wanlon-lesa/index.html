@@ -808,7 +808,7 @@
             pages.push({
                 type: 'cover',
                 label: 'cover',
-                html: `<div class="page cover" id="page-cover"> <h1>萬漢辭典</h1> <div class="subtitle">WANLON-ZOGIA-LESA FORHIGOUR</div> <img class="badge" src="badge.png" alt="Badge"> <div class="author">王篤生 編</div> <div class="meta">修訂版 · 18700+個詞條</div> </div>`
+                html: `<div class="page cover" id="page-cover"> <h1>萬漢辭典</h1> <div class="subtitle">WANLON-ZOGIA-LESA FORHIGOUR</div> <img class="badge" src="badge.webp" alt="Badge"> <div class="author">王篤生 編</div> <div class="meta">修訂版 · 18700+個詞條</div> </div>`
             });
             const coverIndex = pages.length - 1;
             addLabelIndex('cover', coverIndex);
@@ -1117,11 +1117,50 @@
         }
 
         // 图片页按需加载：切到该页时才真正请求大图，避免一次性拉取全部书页
+        // 书本图优先走 jsDelivr（GitHub Pages 在国内会 503 或单张十几秒），失败再回退本站路径
+        const CDN_BASE = 'https://cdn.jsdelivr.net/gh/wangdusheng6/wanlon-lesa@main/wanlon-lesa/';
         function hydratePageImages(pageEl) {
             if (!pageEl) return;
             pageEl.querySelectorAll('img[data-src]').forEach(img => {
-                if (!img.getAttribute('src')) img.src = img.getAttribute('data-src');
+                if (img.getAttribute('src')) return;
+                if (img.dataset.loading === '1') return;
+                img.dataset.loading = '1';
+                loadPageImage(img, 0);
             });
+        }
+
+        function loadPageImage(img, tryIdx) {
+            const rel = img.getAttribute('data-src');
+            if (!rel) return;
+            const urls = [CDN_BASE + rel, rel, CDN_BASE + rel, rel];
+            if (tryIdx >= urls.length) {
+                img.dataset.loading = '';
+                const wrap = img.parentElement;
+                if (wrap && !wrap.querySelector('.img-fail')) {
+                    const tip = document.createElement('div');
+                    tip.className = 'img-fail';
+                    tip.style.cssText = 'position:absolute;left:0;right:0;bottom:18px;text-align:center;font-size:13px;color:#c0392b;cursor:pointer;';
+                    tip.textContent = '这一页暂时没加载出来，点这里重试';
+                    tip.onclick = e => {
+                        e.stopPropagation();
+                        tip.remove();
+                        img.dataset.loading = '';
+                        hydratePageImages(wrap);
+                    };
+                    wrap.appendChild(tip);
+                }
+                return;
+            }
+            img.onload = () => {
+                img.dataset.loading = '';
+                const wrap = img.parentElement;
+                const tip = wrap && wrap.querySelector('.img-fail');
+                if (tip) tip.remove();
+            };
+            img.onerror = () => {
+                setTimeout(() => loadPageImage(img, tryIdx + 1), 350 * (tryIdx + 1));
+            };
+            img.src = urls[tryIdx] + (tryIdx >= 2 ? '?r=' + Date.now() : '');
         }
 
         function goToPage(index) {
