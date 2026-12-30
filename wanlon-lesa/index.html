@@ -1205,61 +1205,68 @@
         // ============================================================
         // 主加载
         // ============================================================
+        // 逐个资源优先走 jsDelivr（GitHub Pages 在国内极慢且会 503），失败回退本站
+        async function fetchText(rel, ms) {
+            const urls = [CDN_BASE + encodeURI(rel), encodeURI(rel)];
+            for (let i = 0; i < urls.length; i++) {
+                try {
+                    const r = await fetch(urls[i], { signal: AbortSignal.timeout(ms || 12000) });
+                    if (r.ok) return await r.text();
+                } catch (e) { console.warn(rel + ' 第' + (i + 1) + '个源失败', e); }
+            }
+            return null;
+        }
+
         async function loadData() {
             console.log('loadData 开始');
-            const metaEl = document.querySelector('#page-cover .meta');
-            if (metaEl) metaEl.innerHTML = '加载中...';
+            // 大数据下载期间先给可读提示，避免整页空白
+            const boot = document.createElement('div');
+            boot.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:15px;color:#8a6b4a;background:rgba(252,249,242,.94);z-index:9999;';
+            boot.textContent = '正在加载辞典…';
+            document.body.appendChild(boot);
 
-            try {
-                const resp = await fetch(DATA_URL, { signal: AbortSignal.timeout(25000) });
-                // 加载序和后记（外部文件）
-                try {
-                    const fResp = await fetch('序.txt');
-                    if (fResp.ok) forewordText = await fResp.text();
-                    else console.warn('序.txt 加载失败');
-                } catch (e) { console.warn('序.txt 异常', e); }
+            // 附属文本各自独立并行加载，失败不影响主数据
+            const [fw, aw, a1, a2] = await Promise.all([
+                fetchText('序.txt'), fetchText('后记.txt'),
+                fetchText('附录一.txt'), fetchText('附录二.txt')
+            ]);
+            if (fw) forewordText = fw;
+            if (aw) afterwordText = aw;
+            if (a1) appendix1Text = a1;
+            if (a2) appendix2Text = a2;
 
+            // 词条数据约 2.4MB，jsDelivr 失败再回源本站
+            const text = await fetchText(DATA_URL, 20000);
+            let loadErr = null;
+            if (text) {
                 try {
-                    const aResp = await fetch('后记.txt');
-                    if (aResp.ok) afterwordText = await aResp.text();
-                    else console.warn('后记.txt 加载失败');
-                } catch (e) { console.warn('后记.txt 异常', e); }
-
-                // 加载附录一
-                try {
-                    const app1Resp = await fetch('附录一.txt');
-                    if (app1Resp.ok) appendix1Text = await app1Resp.text();
-                    else console.warn('附录一.txt 加载失败');
-                } catch (e) { console.warn('附录一.txt 异常', e); }
-                // 加载附录二
-                try {
-                    const app2Resp = await fetch('附录二.txt');
-                    if (app2Resp.ok) appendix2Text = await app2Resp.text();
-                    else console.warn('附录二.txt 加载失败');
-                } catch (e) { console.warn('附录二.txt 异常', e); }
-
-                if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-                const text = await resp.text();
-                const lines = text.split('\n').filter(l => l.trim());
-                allEntries = lines.map((l, i) => {
-                    try { return JSON.parse(l); }
-                    catch (err) { throw new Error(`第 ${i + 1} 行 JSON 解析失败: ${err.message}`); }
-                });
-                allEntries.forEach((e, i) => { e._id = i; });
-                console.log(`成功加载 ${allEntries.length} 条词条`);
-            } catch (err) {
-                console.error('数据加载失败:', err);
-                if (metaEl) {
-                    metaEl.innerHTML = `<span style="color:#c0392b;">${err.message}</span>`;
+                    const lines = text.split('\n').filter(l => l.trim());
+                    allEntries = lines.map((l, i) => {
+                        try { return JSON.parse(l); }
+                        catch (err) { throw new Error('第 ' + (i + 1) + ' 行 JSON 解析失败: ' + err.message); }
+                    });
+                    allEntries.forEach((e, i) => { e._id = i; });
+                    console.log('成功加载 ' + allEntries.length + ' 条词条');
+                } catch (err) {
+                    console.error('词条解析失败:', err);
+                    loadErr = '词条数据解析失败';
+                    allEntries = [];
                 }
+            } else {
+                console.error('词条数据加载失败');
+                loadErr = '词条数据暂时加载不出来，请刷新重试';
                 allEntries = [];
-                buildPages();
-                renderAllPages();
             }
 
             // 构建所有页面（同步，但很快）
             buildPages();
             renderAllPages();
+
+            if (boot.parentNode) boot.remove();
+            if (loadErr) {
+                const metaEl = document.querySelector('#page-cover .meta');
+                if (metaEl) metaEl.innerHTML = '<span style="color:#c0392b;">' + loadErr + '</span>';
+            }
 
             // 更新封面数量
             const countEl = document.getElementById('entryCount');
