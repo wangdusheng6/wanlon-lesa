@@ -841,7 +841,7 @@
 
             // ---- 图片页（插入在序和正文之间） ----
             // 图片文件列表（请自行填写实际路径）
-            const imageFiles = ['image/image1.png', 'image/image2.png', 'image/image3.png', 'image/image4.png', 'image/image5.png', 'image/image6.png', 'image/image7.png', 'image/image8.png', 'image/image9.png', 'image/image10.png', 'image/image11.png', 'image/image12.png', 'image/image13.png', 'image/image14.png', 'image/image15.png', 'image/image16.png', 'image/image17.png', 'image/image18.png', 'image/image19.png', 'image/image20.png', 'image/image21.png', 'image/image22.png', 'image/image23.png', 'image/image24.png', 'image/image25.png', 'image/image26.png', 'image/image27.png', 'image/image28.png', 'image/image29.png', 'image/image30.png', 'image/image31.png', 'image/image32.png', 'image/image33.png'];
+            const imageFiles = ['image/image1.webp', 'image/image2.webp', 'image/image3.webp', 'image/image4.webp', 'image/image5.webp', 'image/image6.webp', 'image/image7.webp', 'image/image8.webp', 'image/image9.webp', 'image/image10.webp', 'image/image11.webp', 'image/image12.webp', 'image/image13.webp', 'image/image14.webp', 'image/image15.webp', 'image/image16.webp', 'image/image17.webp', 'image/image18.webp', 'image/image19.webp', 'image/image20.webp', 'image/image21.webp', 'image/image22.webp', 'image/image23.webp', 'image/image24.webp', 'image/image25.webp', 'image/image26.webp', 'image/image27.webp', 'image/image28.webp', 'image/image29.webp', 'image/image30.webp', 'image/image31.webp', 'image/image32.webp', 'image/image33.webp'];
             if (imageFiles.length > 0) {
                 // 辅助函数：数字转列名（1->A, 27->AA）
                 function toColumnName(n) {
@@ -865,7 +865,7 @@
                 for (let i = 0; i < imageFiles.length; i++) {
                     const num = startNum + i;
                     const label = toColumnName(num);
-                    const imgHtml = `<div class="page image-page"><img src="${imageFiles[i]}" style="width:100%;height:100%;object-fit:contain;"><div class="page-number">${label}</div></div>`;
+                    const imgHtml = `<div class="page image-page"><img src="${imageFiles[i]}" loading="lazy" decoding="async" style="width:100%;height:100%;object-fit:contain;"><div class="page-number">${label}</div></div>`;
                     pages.push({ type: 'image', label: label, html: imgHtml });
                     const idx = pages.length - 1;
                     addLabelIndex(label, idx);
@@ -1449,233 +1449,21 @@
             }
         }
 
-        // ========== 打印根 + 预加载 ==========
-        let printRoot = null;
-
-        function ensurePrintRoot() {
-            if (!printRoot) {
-                printRoot = document.createElement('div');
-                printRoot.id = 'printRoot';
-                printRoot.style.display = 'none';
-                document.body.appendChild(printRoot);
-            }
-            return printRoot;
-        }
-
-        function preloadImagesIn(root) {
-            const imgs = Array.from(root.querySelectorAll('img'));
-            if (imgs.length === 0) return Promise.resolve();
-            return Promise.all(imgs.map(img => {
-                if (img.complete) return Promise.resolve();
-                return new Promise(res => {
-                    img.onload = res;
-                    img.onerror = res;  // 出错也不卡
-                });
-            }));
-        }
-
-        // 压缩图片，长边限制到 2000px，JPEG 质量 0.7
-        async function downscaleImagesIn(root, maxSide = 2000, quality = 0.7) {
-            const imgs = Array.from(root.querySelectorAll('img'));
-            if (imgs.length === 0) return;
-            for (const img of imgs) {
-                const nw = img.naturalWidth || 0, nh = img.naturalHeight || 0;
-                if (!nw || !nh) continue;
-                const side = Math.max(nw, nh);
-                if (side <= maxSide) continue; // 已经足够小
-                const scale = maxSide / side;
-                const tw = Math.round(nw * scale);
-                const th = Math.round(nh * scale);
-                const canvas = document.createElement('canvas');
-                canvas.width = tw;
-                canvas.height = th;
-                const ctx = canvas.getContext('2d');
-                ctx.drawImage(img, 0, 0, tw, th);
-                try {
-                    const dataUrl = canvas.toDataURL('image/jpeg', quality);
-                    img.src = dataUrl;
-                } catch (e) {
-                    console.warn('图片压缩失败', e);
+        function loadPdfLib() {
+            return new Promise((resolve, reject) => {
+                if (window.PDFLib) {
+                    resolve(window.PDFLib);
+                    return;
                 }
-            }
-        }
-
-        async function renderPageToImage(index, scale = 1) {
-            try {
-                const offscreen = document.getElementById('offscreenWrapper') || (() => {
-                    const d = document.createElement('div');
-                    d.id = 'offscreenWrapper';
-                    d.style.cssText = 'position:fixed;left:-100000px;top:0;opacity:0;pointer-events:none;z-index:-1;';
-                    document.body.appendChild(d);
-                    return d;
-                })();
-
-                const src = container.children[index];
-                if (!src) {
-                    console.warn(`页面 ${index} 不存在`);
-                    return null;
-                }
-
-                const pageWidth = container.offsetWidth || 800;
-                const pageHeight = container.offsetHeight || 1123;
-
-                const clone = src.cloneNode(true);
-
-                // 关键修复 2：严格复用 style.css 中的类，确保内部样式（如 column-count, width: 100%）正确计算
-                clone.classList.add('active');       // 触发 .page.active { display: block; }
-                clone.style.display = 'block';       // 双重保险，覆盖继承的 display: none
-                clone.style.position = 'relative';   // 避免 absolute 在 offscreen 中失去参照物
-                clone.style.width = pageWidth + 'px';
-                clone.style.height = pageHeight + 'px';
-                clone.style.transform = 'none';      // 清除可能的缩放干扰
-
-                offscreen.appendChild(clone);
-
-                const canvas = await html2canvas(clone, {
-                    // 关键修复 3：与 style.css 中 .page 的 background 保持完全一致
-                    backgroundColor: '#fcf9f2',
-                    scale: scale,
-                    useCORS: true,
-                    logging: false,
-                    allowTaint: false,
-                    width: pageWidth,
-                    height: pageHeight,
-                });
-
-                const url = canvas.toDataURL('image/png');
-                offscreen.removeChild(clone);
-                return url;
-            } catch (err) {
-                console.error(`渲染第 ${index} 页失败:`, err);
-                const offscreen = document.getElementById('offscreenWrapper');
-                if (offscreen && offscreen.lastChild) {
-                    offscreen.removeChild(offscreen.lastChild);
-                }
-                return null;
-            }
-        }
-
-
-        async function exportPdfSingleFile(indices, { batchSize = 120, scale = 2, watermarkText = '', concurrency = 6, onProgress = null } = {}) {
-            await ensureLibs();
-            const pdf = new jsPDF('p', 'mm', 'a4');
-            const pageW = pdf.internal.pageSize.getWidth();
-            const pageH = pdf.internal.pageSize.getHeight();
-
-            let added = 0;
-            const total = indices.length;
-            const totalBatches = Math.ceil(total / batchSize);
-
-            for (let start = 0; start < total; start += batchSize) {
-                const currentBatch = Math.floor(start / batchSize) + 1;
-                const part = indices.slice(start, start + batchSize);
-
-                for (let blockStart = 0; blockStart < part.length; blockStart += concurrency) {
-                    const block = part.slice(blockStart, blockStart + concurrency);
-                    const renderPromises = block.map(idx => renderPageToImage(idx, scale));
-                    const results = await Promise.allSettled(renderPromises);
-                    const imgDataList = results.map(r => r.status === 'fulfilled' ? r.value : null);
-
-                    for (let i = 0; i < block.length; i++) {
-                        const imgData = imgDataList[i];
-                        if (!imgData) {
-                            console.warn(`页面 ${block[i]} 渲染失败，已跳过`);
-                            continue;
-                        }
-                        if (added > 0) pdf.addPage('a4', 'p');
-
-                        // 先铺整页底色 #fcf9f2
-                        pdf.setFillColor(252, 249, 242);
-                        pdf.rect(0, 0, pageW, pageH, 'F');
-
-                        // 再把截图按“内边距”放进去
-                        const margin = 10; // 单位：mm
-                        pdf.addImage(imgData, 'PNG', margin, margin, pageW - margin * 2, pageH - margin * 2, undefined, 'FAST');
-                        if (watermarkText) {
-                            pdf.setFontSize(24);
-                            pdf.setTextColor(150, 150, 150);
-                            pdf.setGState(new pdf.GState({ opacity: 0.2 }));
-                            pdf.text(watermarkText, pageW / 2, pageH / 2, { align: 'center', angle: 45 });
-                            pdf.setGState(new pdf.GState({ opacity: 1 }));
-                        }
-                        added++;
-
-                        // 触发进度回调
-                        if (onProgress) {
-                            onProgress(added, total);
-                        }
-
-                        if (added % 5 === 0) {
-                            await new Promise(r => setTimeout(r, 0));
-                        }
-                    }
-                }
-                await new Promise(r => setTimeout(r, 50));
-            }
-
-            if (onProgress) onProgress(total, total); // 确保最终达到 100%
-
-            // ================= 核心下载代码 =================
-            console.log('PDF 内存生成完毕，准备触发浏览器下载...');
-
-            // 1. 生成带时间戳的唯一文件名，防止被覆盖或找不到
-            const now = new Date();
-            const timeStamp = now.getFullYear() +
-                String(now.getMonth() + 1).padStart(2, '0') +
-                String(now.getDate()).padStart(2, '0') + '-' +
-                String(now.getHours()).padStart(2, '0') +
-                String(now.getMinutes()).padStart(2, '0');
-            const fileName = `Wanlon-Dictionary-${timeStamp}.pdf`;
-
-            // 2. 将 jsPDF 对象转换为 Blob (二进制大对象)
-            const pdfBlob = pdf.output('blob');
-
-            // 3. 创建一个临时的本地 URL 指向这个 Blob
-            const blobUrl = URL.createObjectURL(pdfBlob);
-
-            // 4. 动态创建一个隐藏的 <a> 标签来触发下载 (这是前端最底层、最可靠的下载方式)
-            const a = document.createElement('a');
-            a.href = blobUrl;
-            a.download = fileName;
-            a.style.display = 'none';
-            document.body.appendChild(a);
-
-            // 5. 模拟点击，触发浏览器的下载行为
-            a.click();
-
-            // 6. 善后工作：移除标签并释放内存
-            document.body.removeChild(a);
-            URL.revokeObjectURL(blobUrl);
-
-            console.log(`下载指令已发送给浏览器！文件名: ${fileName}`);
-            console.log('提示：如果没看到文件，请立即按 Ctrl+J (Mac: Cmd+Option+L) 查看浏览器的下载记录！');
-        }
-
-        async function ensureLibs() {
-            if (window.jspdf && window.html2canvas) return;
-            const tasks = [];
-            if (!window.html2canvas) {
-                tasks.push(new Promise((res, rej) => {
-                    const s = document.createElement('script');
-                    s.src = 'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js';
-                    s.onload = res;
-                    s.onerror = rej;
-                    document.head.appendChild(s);
-                }));
-            }
-            if (!window.jspdf) {
-                tasks.push(new Promise((res, rej) => {
-                    const s = document.createElement('script');
-                    s.src = 'https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js';
-                    s.onload = () => {
-                        window.jsPDF = window.jspdf.jsPDF;
-                        res();
-                    };
-                    s.onerror = rej;
-                    document.head.appendChild(s);
-                }));
-            }
-            await Promise.all(tasks);
+                const script = document.createElement('script');
+                script.src = 'https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js';
+                script.onload = () => {
+                    // pdf-lib 通过 script 标签加载后，暴露为全局 PDFLib[reference:3]
+                    resolve(window.PDFLib);
+                };
+                script.onerror = () => reject(new Error('pdf-lib 加载失败'));
+                document.head.appendChild(script);
+            });
         }
 
         function initSidebar() {
@@ -1739,22 +1527,44 @@
                 btn.disabled = true;
                 btn.textContent = '生成中...';
 
-                // 显示进度条并重置状态
                 progressContainer.style.display = 'block';
                 pdfProgress.value = 0;
                 dlStatus.textContent = '准备导出...';
 
                 try {
                     const scope = document.querySelector('input[name="dlScope"]:checked')?.value || 'all';
-                    let indices = [];
+
+                    // ----- 完整的 PDF 地址（Release 中的文件） -----
+                    const FULL_PDF_URL = 'https://github.com/wangdusheng6/wangdusheng6.github.io/releases/download/v1.0.0/Wanlon-Dictionary.pdf';
+
+                    // ============================================================
+                    // 1. 全选：直接下载完整 PDF
+                    // ============================================================
                     if (scope === 'all') {
-                        indices = Array.from({ length: pages.length }, (_, i) => i);
-                    } else if (scope === 'body') {
-                        indices = [];
+                        const link = document.createElement('a');
+                        link.href = FULL_PDF_URL;
+                        link.download = 'Wanlon-Dictionary.pdf';
+                        document.body.appendChild(link);
+                        link.click();
+                        document.body.removeChild(link);
+
+                        btn.disabled = false;
+                        btn.textContent = '下载为PDF';
+                        progressContainer.style.display = 'none';
+                        return;
+                    }
+
+                    // ============================================================
+                    // 2. 仅正文 / 自定义页：从完整 PDF 中截取对应页面
+                    // ============================================================
+                    // 2.1 确定需要导出的页面索引（与原来逻辑一致）
+                    let indices = [];
+                    if (scope === 'body') {
+                        // 仅正文：遍历 pages，找出所有 type === 'body' 的页面索引
                         for (let i = 0; i < pages.length; i++) {
                             if (pages[i].type === 'body') indices.push(i);
                         }
-                    } else {
+                    } else if (scope === 'custom') {
                         const spec = (document.getElementById('customSpec').value || '').trim();
                         try {
                             indices = parseCustomSpecToIndices(spec);
@@ -1773,33 +1583,59 @@
                     }
                     indices = Array.from(new Set(indices)).sort((a, b) => a - b);
 
-                    // 执行导出，并传入进度回调
-                    await exportPdfSingleFile(indices, {
-                        batchSize: 120,
-                        scale: 2,
-                        watermarkText: 'om per Wanlonrin DuDuCat',
-                        concurrency: 6,
-                        onProgress: (current, total) => {
-                            const percent = Math.round((current / total) * 100);
-                            pdfProgress.value = percent;
-                            dlStatus.textContent = `正在生成: ${current} / ${total} 页 (${percent}%)`;
-                        }
-                    });
+                    // 2.2 加载 pdf-lib 库
+                    await loadPdfLib();
 
-                    dlStatus.textContent = '导出完成！正在保存...';
+                    // 2.3 从 Release 下载完整的 PDF
+                    dlStatus.textContent = '正在加载完整 PDF...';
+                    const response = await fetch(FULL_PDF_URL);
+                    if (!response.ok) throw new Error('无法加载完整 PDF，状态码：' + response.status);
+                    const pdfArrayBuffer = await response.arrayBuffer();
+
+                    // 2.4 用 pdf-lib 加载 PDF
+                    const sourcePdf = await PDFLib.PDFDocument.load(pdfArrayBuffer);
+                    const totalPages = sourcePdf.getPageCount();
+                    dlStatus.textContent = `PDF 加载成功，共 ${totalPages} 页，正在提取...`;
+
+                    // 2.5 创建新 PDF，复制指定页面
+                    const newPdf = await PDFLib.PDFDocument.create();
+                    // 注意：pages 中的索引是 0-based，pdf-lib 也是 0-based，直接使用
+                    // 但需要确保索引不超过 PDF 的实际页数
+                    const validIndices = indices.filter(i => i < totalPages);
+                    if (validIndices.length === 0) {
+                        throw new Error('所选页面超出 PDF 总页数');
+                    }
+                    // 用 copyPages 批量复制[reference:2]
+                    const copiedPages = await newPdf.copyPages(sourcePdf, validIndices);
+                    copiedPages.forEach(page => newPdf.addPage(page));
+
+                    // 2.6 保存并下载
+                    dlStatus.textContent = '正在生成 PDF...';
+                    const pdfBytes = await newPdf.save();
+                    const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+                    const url = URL.createObjectURL(blob);
+                    const link = document.createElement('a');
+                    link.href = url;
+                    link.download = `Wanlon-Dictionary-${scope === 'body' ? 'body' : 'custom'}.pdf`;
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                    URL.revokeObjectURL(url);
+
+                    dlStatus.textContent = '导出完成！';
+                    pdfProgress.value = 100;
+
                 } catch (err) {
                     console.error(err);
                     dlStatus.textContent = '导出失败：' + err.message;
                 } finally {
                     btn.disabled = false;
                     btn.textContent = '下载为PDF';
-                    // 3秒后自动隐藏进度条容器
                     setTimeout(() => {
                         progressContainer.style.display = 'none';
                     }, 3000);
                 }
             });
-
         }
     </script>
     <div id="wmPrintOverlay" aria-hidden="true"></div>
